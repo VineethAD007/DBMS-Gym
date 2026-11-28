@@ -1,0 +1,20 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Flask: Gym Management System",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "flask",
+      "args": [
+        "--app",
+        "backend.app:create_app",
+        "run",
+        "--debug"
+      ],
+      "envFile": "${workspaceFolder}/backend/.env",
+      "cwd": "${workspaceFolder}",
+      "jinja": true
+    }
+  ]
+}
