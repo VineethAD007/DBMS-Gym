@@ -6,6 +6,22 @@ let activeSection = "dashboard";
 
 const app = document.querySelector("#app");
 
+const icons = {
+  dashboard: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>',
+  members: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+  trainers: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5h11v11h-11z"/><path d="M3 12h18M12 3v18"/><circle cx="12" cy="12" r="2"/></svg>',
+  memberships: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h4"/></svg>',
+  payments: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h3"/></svg>',
+  attendance: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M8 2v4M16 2v4M3 10h18M8 14l2 2 5-5"/></svg>',
+  workouts: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16M18 4v16M3 8v8M21 8v8M6 12h12"/></svg>',
+  logout: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/></svg>',
+  menu: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
+  collapse: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18l-6-6 6-6M19 6v12"/></svg>',
+  search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>',
+};
+
 async function apiRequest(path, options = {}) {
   const headers = new Headers(options.headers || {});
   if (options.body && !headers.has("Content-Type")) {
@@ -58,6 +74,47 @@ function loadingMarkup(label = "Loading...") {
 
 function errorMarkup(message) {
   return `<div class="error-state" role="alert"><strong>Something went wrong</strong><p>${escapeHtml(message)}</p></div>`;
+}
+
+function animateStatValues(container = document) {
+  container.querySelectorAll(".stat-value").forEach((element) => {
+    const target = Number(element.textContent);
+    if (!Number.isFinite(target)) return;
+    const start = performance.now();
+    const duration = 520;
+    const tick = (time) => {
+      const progress = Math.min(1, (time - start) / duration);
+      element.textContent = String(Math.round(target * (1 - Math.pow(1 - progress, 3))));
+      if (progress < 1) requestAnimationFrame(tick);
+    };
+    element.textContent = "0";
+    requestAnimationFrame(tick);
+  });
+}
+
+function showToast(message, type = "success") {
+  let container = document.querySelector(".toast-container");
+  if (!container) {
+    container = document.createElement("div");
+    container.className = "toast-container";
+    document.body.appendChild(container);
+  }
+
+  function openConfirmation(title, message, confirmLabel, onConfirm) {
+    openModal(title, `<p class="confirm-copy">${escapeHtml(message)}</p>`, confirmLabel, async () => {
+      await onConfirm();
+    });
+  }
+  const toast = document.createElement("div");
+  toast.className = `toast toast-${type}`;
+  toast.setAttribute("role", "status");
+  toast.innerHTML = `<span class="toast-dot"></span><span>${escapeHtml(message)}</span>`;
+  container.appendChild(toast);
+  requestAnimationFrame(() => toast.classList.add("visible"));
+  window.setTimeout(() => {
+    toast.classList.remove("visible");
+    window.setTimeout(() => toast.remove(), 180);
+  }, 3200);
 }
 
 function sectionTitle(section) {
@@ -168,7 +225,7 @@ async function logout() {
   try {
     await apiRequest("/api/auth/logout", { method: "POST" });
   } catch (error) {
-    console.error(error);
+    showToast(error.message, "error");
   } finally {
     currentUser = null;
     csrfToken = null;
@@ -179,7 +236,7 @@ async function logout() {
 
 function roleShellMarkup(roleLabel, navItems, contentId) {
   return `
-    <div class="app-shell">
+    <div class="app-shell" data-role="${roleLabel.toLowerCase()}">
       <aside id="sidebar" class="sidebar">
         <a class="brand sidebar-brand" href="#"><span class="brand-mark" aria-hidden="true">G</span><span>GYM<span class="brand-light">FLOW</span></span></a>
         <nav class="sidebar-nav" aria-label="Portal navigation">${navItems}</nav>
@@ -192,7 +249,11 @@ function roleShellMarkup(roleLabel, navItems, contentId) {
       <div class="main-column">
         <header class="app-header">
           <button class="menu-button role-menu-button" type="button" aria-label="Open navigation" aria-expanded="false">&#9776;</button>
-          <div><p class="header-label">${roleLabel.toUpperCase()} PORTAL</p><h1>${roleLabel} dashboard</h1></div>
+          <div class="header-title"><p class="header-label">${roleLabel.toUpperCase()} PORTAL</p><h1 id="role-page-heading">${roleLabel} dashboard</h1></div>
+          <div class="topbar-actions">
+            <button class="icon-button notification-button" type="button" aria-label="Notifications">${icons.bell}<span class="notification-dot"></span></button>
+            <button class="collapse-button" type="button" aria-label="Collapse sidebar">${icons.collapse}</button>
+          </div>
         </header>
         <div id="${contentId}" class="page-content">${loadingMarkup("Loading your portal...")}</div>
       </div>
@@ -205,6 +266,12 @@ function bindLogoutAndMenu() {
   document.querySelector(".role-menu-button")?.addEventListener("click", toggleMobileMenu);
   document.querySelector("#logout-button")?.addEventListener("click", logout);
   document.querySelector("#menu-button")?.addEventListener("click", toggleMobileMenu);
+  document.querySelector(".collapse-button")?.addEventListener("click", () => {
+    document.querySelector(".app-shell")?.classList.toggle("sidebar-collapsed");
+  });
+  document.querySelector(".notification-button")?.addEventListener("click", () => {
+    showToast("You're all caught up.", "success");
+  });
 }
 
 function toggleMobileMenu() {
@@ -216,14 +283,24 @@ function toggleMobileMenu() {
 
 async function renderMemberPortal() {
   const navItems = `
-    <a class="nav-link active" href="#"><span class="nav-icon">01</span><span>Overview</span></a>
-    <a class="nav-link" href="#"><span class="nav-icon">02</span><span>Membership</span></a>
-    <a class="nav-link" href="#"><span class="nav-icon">03</span><span>Payments</span></a>
-    <a class="nav-link" href="#"><span class="nav-icon">04</span><span>Attendance</span></a>
-    <a class="nav-link" href="#"><span class="nav-icon">05</span><span>Workouts</span></a>
+    <a class="nav-link active" href="#" data-member-section="overview"><span class="nav-icon">${icons.dashboard}</span><span>Overview</span></a>
+    <a class="nav-link" href="#" data-member-section="membership"><span class="nav-icon">${icons.memberships}</span><span>Membership</span></a>
+    <a class="nav-link" href="#" data-member-section="payments"><span class="nav-icon">${icons.payments}</span><span>Payments</span></a>
+    <a class="nav-link" href="#" data-member-section="attendance"><span class="nav-icon">${icons.attendance}</span><span>Attendance</span></a>
+    <a class="nav-link" href="#" data-member-section="workouts"><span class="nav-icon">${icons.workouts}</span><span>Workouts</span></a>
   `;
   app.innerHTML = roleShellMarkup("Member", navItems, "member-content");
   bindLogoutAndMenu();
+  document.querySelectorAll("[data-member-section]").forEach((link) => {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      document.querySelectorAll("[data-member-section]").forEach((item) => item.classList.remove("active"));
+      link.classList.add("active");
+      const section = link.dataset.memberSection;
+      document.querySelector("#role-page-heading").textContent = sectionTitle(section);
+      loadMemberSection(section);
+    });
+  });
   await loadMemberDashboard();
 }
 
@@ -265,6 +342,7 @@ async function loadMemberDashboard() {
         </div>
       </section>
     `;
+    animateStatValues(content);
     document.querySelector("#member-check-in").addEventListener("click", () => memberAttendanceAction("check-in"));
     document.querySelector("#member-check-out").addEventListener("click", () => memberAttendanceAction("check-out"));
   } catch (error) {
@@ -275,17 +353,76 @@ async function loadMemberDashboard() {
 async function memberAttendanceAction(action) {
   try {
     await apiRequest(`/api/attendance/me/${action}`, { method: "POST" });
+    showToast(action === "check-in" ? "Checked in successfully." : "Checked out successfully.", "success");
     await loadMemberDashboard();
   } catch (error) {
     document.querySelector("#member-content")?.insertAdjacentHTML("afterbegin", errorMarkup(error.message));
+    showToast(error.message, "error");
+  }
+}
+
+async function loadMemberSection(section) {
+  const content = document.querySelector("#member-content");
+  content.innerHTML = loadingMarkup(`Loading ${section}...`);
+  try {
+    if (section === "overview") {
+      await loadMemberDashboard();
+      return;
+    }
+
+    if (section === "membership") {
+      const [membership, payments] = await Promise.all([
+        apiRequest("/api/members/me/membership"),
+        apiRequest("/api/members/me/payments"),
+      ]);
+      content.innerHTML = `
+        <div class="section-toolbar"><div><p class="eyebrow">MEMBERSHIP</p><h2>Your membership</h2></div></div>
+        ${membership.plan_name ? `
+          <article class="membership-hero">
+            <div><span class="status-pill">${escapeHtml(membership.status)}</span><p class="eyebrow">CURRENT PLAN</p><h3>${escapeHtml(membership.plan_name)}</h3></div>
+            <div class="membership-dates"><span>Started <strong>${escapeHtml(membership.start_date)}</strong></span><span>Expires <strong>${escapeHtml(membership.end_date)}</strong></span></div>
+          </article>
+        ` : '<div class="empty-state"><h3>No membership found</h3><p>Contact an administrator to activate a membership.</p></div>'}
+        <article class="data-panel" style="margin-top:14px"><h3>Payment history</h3>${payments.length ? `<div class="simple-list">${payments.map((payment) => `<div><span>${escapeHtml(payment.payment_date?.slice(0, 10) || "Payment")}</span><strong>${escapeHtml(payment.payment_status)} · ${escapeHtml(payment.amount)}</strong></div>`).join("")}</div>` : '<p class="muted-copy">No payments recorded.</p>'}</article>
+      `;
+      return;
+    }
+
+    if (section === "payments") {
+      const payments = await apiRequest("/api/members/me/payments");
+      content.innerHTML = `
+        <div class="section-toolbar"><div><p class="eyebrow">PAYMENTS</p><h2>Payment history</h2></div></div>
+        ${payments.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Amount</th><th>Method</th><th>Status</th><th>Reference</th></tr></thead><tbody>${payments.map((payment) => `<tr><td>${escapeHtml(payment.payment_date?.slice(0, 10) || "—")}</td><td>${escapeHtml(payment.amount)}</td><td>${escapeHtml(payment.payment_method)}</td><td><span class="status-pill">${escapeHtml(payment.payment_status)}</span></td><td>${escapeHtml(payment.transaction_reference || "—")}</td></tr>`).join("")}</tbody></table></div>` : '<div class="empty-state"><h3>No payments yet</h3><p>Your transaction history will appear here.</p></div>'}
+      `;
+      return;
+    }
+
+    if (section === "attendance") {
+      const attendance = await apiRequest("/api/members/me/attendance");
+      content.innerHTML = `
+        <div class="section-toolbar"><div><p class="eyebrow">ATTENDANCE</p><h2>Visit history</h2></div></div>
+        ${attendance.length ? `<div class="attendance-timeline">${attendance.map((record) => `<article><div class="timeline-marker"></div><div><strong>${escapeHtml(record.check_in?.replace("T", " ").slice(0, 16))}</strong><span>${record.check_out ? `Checked out ${escapeHtml(record.check_out.replace("T", " ").slice(0, 16))}` : "Currently checked in"}</span></div></article>`).join("")}</div>` : '<div class="empty-state"><h3>No attendance history</h3><p>Your gym visits will appear here.</p></div>'}
+      `;
+      return;
+    }
+
+    if (section === "workouts") {
+      const workouts = await apiRequest("/api/members/me/workouts");
+      content.innerHTML = `
+        <div class="section-toolbar"><div><p class="eyebrow">TRAINING</p><h2>Your workout plans</h2></div></div>
+        ${workouts.length ? `<div class="workout-grid">${workouts.map((workout) => `<article class="workout-card"><div class="workout-card-head"><span class="eyebrow">PLAN</span><h3>${escapeHtml(workout.title)}</h3></div><p>${escapeHtml(workout.description || "No description")}</p><div class="exercise-list">${workout.exercises?.length ? workout.exercises.map((exercise) => `<div><span>${escapeHtml(exercise.exercise_name)}</span><strong>${exercise.sets ? `${exercise.sets} × ${exercise.repetitions}` : `${exercise.duration_minutes} min`}</strong></div>`).join("") : '<span class="muted-copy">No exercises added.</span>'}</div></article>`).join("")}</div>` : '<div class="empty-state"><h3>No workout plans</h3><p>Your coach has not assigned a workout yet.</p></div>'}
+      `;
+    }
+  } catch (error) {
+    content.innerHTML = errorMarkup(error.message);
   }
 }
 
 async function renderCoachPortal() {
   const navItems = `
-    <a class="nav-link active" href="#"><span class="nav-icon">01</span><span>Overview</span></a>
-    <a class="nav-link" href="#"><span class="nav-icon">02</span><span>Assigned members</span></a>
-    <a class="nav-link" href="#"><span class="nav-icon">03</span><span>Workouts</span></a>
+    <a class="nav-link active" href="#" data-coach-section="overview"><span class="nav-icon">${icons.dashboard}</span><span>Overview</span></a>
+    <a class="nav-link" href="#" data-coach-section="members"><span class="nav-icon">${icons.members}</span><span>Assigned members</span></a>
+    <a class="nav-link" href="#" data-coach-section="workouts"><span class="nav-icon">${icons.workouts}</span><span>Workouts</span></a>
   `;
   app.innerHTML = roleShellMarkup("Coach", navItems, "coach-content");
   bindLogoutAndMenu();
@@ -311,6 +448,7 @@ async function renderCoachPortal() {
       </article>
       <article id="coach-member-detail" class="data-panel coach-members-panel" hidden></article>
     `;
+    animateStatValues(content);
     document.querySelector("#coach-create-workout")?.addEventListener("click", () => openCoachWorkoutDialog(members));
     const search = document.querySelector("#coach-member-search");
     const results = document.querySelector("#coach-member-results");
@@ -331,6 +469,15 @@ async function renderCoachPortal() {
     };
     search.addEventListener("input", () => renderResults(search.value));
     renderResults();
+    document.querySelectorAll("[data-coach-section]").forEach((link) => {
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        document.querySelectorAll("[data-coach-section]").forEach((item) => item.classList.remove("active"));
+        link.classList.add("active");
+        document.querySelector("#role-page-heading").textContent = sectionTitle(link.dataset.coachSection);
+        loadCoachSection(link.dataset.coachSection);
+      });
+    });
   } catch (error) {
     content.innerHTML = errorMarkup(error.message);
   }
@@ -359,6 +506,55 @@ function openCoachWorkoutDialog(members) {
     });
     await renderCoachPortal();
   });
+}
+
+async function loadCoachSection(section) {
+  const content = document.querySelector("#coach-content");
+  content.innerHTML = loadingMarkup(`Loading ${section}...`);
+  try {
+    if (section === "overview") {
+      await renderCoachPortal();
+      return;
+    }
+    if (section === "members") {
+      const members = await apiRequest("/api/trainers/me/members");
+      content.innerHTML = `
+        <div class="section-toolbar"><div><p class="eyebrow">ASSIGNMENTS</p><h2>Assigned members</h2></div><input id="coach-member-filter" class="table-search" type="search" placeholder="Search members"></div>
+        <div id="coach-members-list" class="member-card-grid"></div>
+      `;
+      const render = (query = "") => {
+        const normalized = query.toLowerCase();
+        const filtered = members.filter((member) =>
+          `${member.first_name} ${member.last_name} ${member.email}`.toLowerCase().includes(normalized)
+        );
+        document.querySelector("#coach-members-list").innerHTML = filtered.length
+          ? filtered.map((member) => `
+            <article class="member-card">
+              <div class="member-avatar">${escapeHtml(member.first_name[0])}${escapeHtml(member.last_name[0])}</div>
+              <div><h3>${escapeHtml(member.first_name)} ${escapeHtml(member.last_name)}</h3><p>${escapeHtml(member.email)}</p></div>
+              <span class="status-pill">${escapeHtml(member.membership_status)}</span>
+            </article>
+          `).join("")
+          : '<div class="empty-state"><h3>No matching members</h3></div>';
+      };
+      document.querySelector("#coach-member-filter").addEventListener("input", (event) => render(event.target.value));
+      render();
+      return;
+    }
+    if (section === "workouts") {
+      const [members, workouts] = await Promise.all([
+        apiRequest("/api/trainers/me/members"),
+        apiRequest("/api/workouts/me/plans"),
+      ]);
+      content.innerHTML = `
+        <div class="section-toolbar"><div><p class="eyebrow">WORKOUTS</p><h2>Workout plans</h2></div><button id="coach-create-workout-section" class="primary-button compact-button" type="button">Create Workout</button></div>
+        ${workouts.length ? `<div class="workout-grid">${workouts.map((workout) => `<article class="workout-card"><div class="workout-card-head"><span class="eyebrow">ASSIGNED MEMBER</span><h3>${escapeHtml(workout.title)}</h3></div><p>${escapeHtml(workout.description || "No description")}</p><span class="status-pill">${escapeHtml(workout.first_name)} ${escapeHtml(workout.last_name)}</span></article>`).join("")}</div>` : '<div class="empty-state"><h3>No workout plans</h3><p>Create a plan for an assigned member.</p></div>'}
+      `;
+      document.querySelector("#coach-create-workout-section").addEventListener("click", () => openCoachWorkoutDialog(members));
+    }
+  } catch (error) {
+    content.innerHTML = errorMarkup(error.message);
+  }
 }
 
 async function loadCoachMemberDetail(memberId) {
@@ -394,7 +590,7 @@ function navigationMarkup() {
     ["attendance", "Attendance", "05"], ["workouts", "Workouts", "06"],
   ];
   return items.map(([section, label, icon]) =>
-    `<a class="nav-link ${activeSection === section ? "active" : ""}" href="#" data-section="${section}"><span class="nav-icon">${icon}</span><span>${label}</span></a>`
+    `<a class="nav-link ${activeSection === section ? "active" : ""}" href="#" data-section="${section}"><span class="nav-icon">${icons[section] || icons.dashboard}</span><span>${label}</span></a>`
   ).join("");
 }
 
@@ -413,7 +609,11 @@ function renderAdminPortal() {
       <div class="main-column">
         <header class="app-header">
           <button id="menu-button" class="menu-button" type="button" aria-label="Open navigation" aria-expanded="false">&#9776;</button>
-          <div><p class="header-label">GYMFLOW CONTROL CENTER</p><h1 id="page-heading">${sectionTitle(activeSection)}</h1></div>
+          <div class="header-title"><p class="header-label">GYMFLOW CONTROL CENTER</p><h1 id="page-heading">${sectionTitle(activeSection)}</h1></div>
+          <div class="topbar-actions">
+            <button class="icon-button notification-button" type="button" aria-label="Notifications">${icons.bell}<span class="notification-dot"></span></button>
+            <button class="collapse-button" type="button" aria-label="Collapse sidebar">${icons.collapse}</button>
+          </div>
         </header>
         <div id="page-content" class="page-content"></div>
       </div>
@@ -468,7 +668,12 @@ async function renderAdminDashboard() {
   errorContainer.innerHTML = "";
   statsContainer.innerHTML = loadingMarkup("Loading dashboard data...");
   try {
-    const dashboard = await apiRequest("/api/admin/dashboard");
+    const [dashboard, members, payments, attendance] = await Promise.all([
+      apiRequest("/api/admin/dashboard"),
+      apiRequest("/api/members"),
+      apiRequest("/api/payments"),
+      apiRequest("/api/attendance"),
+    ]);
     const stats = [
       ["Members", dashboard.stats.total_members],
       ["Active Members", dashboard.stats.active_members],
@@ -484,6 +689,38 @@ async function renderAdminDashboard() {
         <span class="stat-caption">Total records</span>
       </article>
     `).join("");
+    animateStatValues(statsContainer);
+    const recentMembers = members.slice(0, 5);
+    const recentPayments = payments.slice(0, 5);
+    const attendanceCounts = Array.from({ length: 7 }, (_, index) => {
+      const date = new Date();
+      date.setHours(0, 0, 0, 0);
+      date.setDate(date.getDate() - (6 - index));
+      const dayPrefix = date.toISOString().slice(0, 10);
+      return attendance.filter((record) =>
+        String(record.check_in || "").startsWith(dayPrefix)
+      ).length;
+    });
+    const attendanceWeekTotal = attendanceCounts.reduce((sum, value) => sum + value, 0);
+    const revenueBars = payments.slice(0, 7).map((payment) => Number(payment.amount || 0));
+    statsContainer.insertAdjacentHTML("afterend", `
+      <div class="dashboard-grid">
+        <article class="chart-card">
+          <div class="card-heading"><div><p class="eyebrow">ACTIVITY</p><h3>Attendance overview</h3></div><span>${attendanceWeekTotal} visits</span></div>
+          <div class="bar-chart" aria-label="Attendance overview">${attendanceCounts.map((value, index) => {
+            const date = new Date();
+            date.setDate(date.getDate() - (6 - index));
+            return `<div class="bar-column"><div class="bar-track"><span style="height:${attendanceCounts.reduce((max, count) => Math.max(max, count), 0) ? Math.max(12, value / Math.max(...attendanceCounts) * 100) : 12}%"></span></div><small>${date.toLocaleDateString(undefined, { weekday: "narrow" })}</small></div>`;
+          }).join("")}</div>
+        </article>
+        <article class="chart-card">
+          <div class="card-heading"><div><p class="eyebrow">REVENUE</p><h3>Recent payments</h3></div><span>${escapeHtml(dashboard.stats.paid_revenue || "0")}</span></div>
+          <div class="bar-chart revenue-chart" aria-label="Recent payment amounts">${revenueBars.map((value) => { const max = Math.max(...revenueBars, 1); return `<div class="bar-column"><div class="bar-track"><span style="height:${Math.max(12, value / max * 100)}%"></span></div></div>`; }).join("")}</div>
+        </article>
+        <article class="recent-card"><div class="card-heading"><div><p class="eyebrow">MEMBERS</p><h3>Recent registrations</h3></div></div><div class="simple-list">${recentMembers.length ? recentMembers.map((member) => `<div><span>${escapeHtml(member.first_name)} ${escapeHtml(member.last_name)}</span><strong>${escapeHtml(member.status)}</strong></div>`).join("") : '<p class="muted-copy">No members found.</p>'}</div></article>
+        <article class="recent-card"><div class="card-heading"><div><p class="eyebrow">PAYMENTS</p><h3>Recent payments</h3></div></div><div class="simple-list">${recentPayments.length ? recentPayments.map((payment) => `<div><span>${escapeHtml(payment.first_name)} ${escapeHtml(payment.last_name)}</span><strong>${escapeHtml(payment.amount)} · ${escapeHtml(payment.payment_status)}</strong></div>`).join("") : '<p class="muted-copy">No payments found.</p>'}</div></article>
+      </div>
+    `);
   } catch (error) {
     statsContainer.innerHTML = "";
     errorContainer.innerHTML = errorMarkup(error.message);
@@ -562,19 +799,35 @@ async function renderAdminTable(section, searchQuery = "") {
         const id = button.dataset.id;
         if (action === "edit-member") openMemberDialog(Number(id));
         if (action === "status-member") {
-          await apiRequest(`/api/members/${id}`, {
-            method: "PATCH",
-            body: JSON.stringify({ status: button.dataset.status }),
-          });
-          await renderAdminTable(section, searchQuery);
+          openConfirmation(
+            `${button.dataset.status === "active" ? "Activate" : "Deactivate"} member`,
+            `Change this member to ${button.dataset.status}?`,
+            "Confirm",
+            async () => {
+              await apiRequest(`/api/members/${id}`, {
+                method: "PATCH",
+                body: JSON.stringify({ status: button.dataset.status }),
+              });
+              showToast("Member status updated.", "success");
+              await renderAdminTable(section, searchQuery);
+            }
+          );
         }
         if (action === "edit-trainer") openTrainerDialog(Number(id));
         if (action === "status-trainer") {
-          await apiRequest(`/api/trainers/${id}`, {
-            method: "PATCH",
-            body: JSON.stringify({ status: button.dataset.status }),
-          });
-          await renderAdminTable(section, searchQuery);
+          openConfirmation(
+            `${button.dataset.status === "active" ? "Activate" : "Deactivate"} coach`,
+            `Change this coach to ${button.dataset.status}?`,
+            "Confirm",
+            async () => {
+              await apiRequest(`/api/trainers/${id}`, {
+                method: "PATCH",
+                body: JSON.stringify({ status: button.dataset.status }),
+              });
+              showToast("Coach status updated.", "success");
+              await renderAdminTable(section, searchQuery);
+            }
+          );
         }
         if (action === "assign-coach") openMembershipDialog(Number(id));
       });
@@ -630,6 +883,7 @@ function openModal(title, bodyHtml, submitLabel, onSubmit) {
     try {
       await onSubmit(new FormData(event.currentTarget), backdrop);
       close();
+      showToast("Changes saved successfully.", "success");
       const active = document.querySelector(".nav-link.active")?.dataset.section;
       if (active) await renderAdminTable(active);
     } catch (error) {
