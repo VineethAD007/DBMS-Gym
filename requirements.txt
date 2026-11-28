@@ -1,1 +1,2 @@
 -r backend/requirements.txt
+gunicorn>=22.0,<24.0
