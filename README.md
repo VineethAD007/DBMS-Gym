@@ -162,6 +162,31 @@ The command securely prompts for and confirms a password. A member account
 uses the member email or member ID, a coach account uses the trainer email,
 and an admin account uses its username or email.
 
+## Recreate demo accounts from GitHub
+
+The repository includes [backend/create_demo_accounts.py](backend/create_demo_accounts.py),
+which creates or updates the names `coach1` through `coach3`, `member1`
+through `member5`, and `admin1`. It also assigns members 1–4 to coaches 1–3.
+Member5 remains unassigned.
+
+Passwords are supplied only when running the script; they are never
+hardcoded or committed. Set the environment variables for the exact credentials
+you want to use, then run:
+
+```powershell
+$env:DEMO_ADMIN_PASSWORD = "<choose-admin1-password>"
+$env:DEMO_COACH1_PASSWORD = "<choose-coach1-password>"
+$env:DEMO_COACH2_PASSWORD = "<choose-coach2-password>"
+$env:DEMO_COACH3_PASSWORD = "<choose-coach3-password>"
+$env:DEMO_MEMBER1_PASSWORD = "<choose-member1-password>"
+$env:DEMO_MEMBER2_PASSWORD = "<choose-member2-password>"
+$env:DEMO_MEMBER3_PASSWORD = "<choose-member3-password>"
+$env:DEMO_MEMBER4_PASSWORD = "<choose-member4-password>"
+$env:DEMO_MEMBER5_PASSWORD = "<choose-member5-password>"
+
+.\backend\.venv\Scripts\python.exe -m backend.create_demo_accounts
+```
+
 ## Test Python-to-PostgreSQL connectivity
 
 With PostgreSQL running, the `gym_management` database created, and
