@@ -322,3 +322,52 @@ def test_member_check_out_without_active_visit_is_rejected(mock_get_connection):
 
     assert response.status_code == 409
     assert response.get_json() == {"error": "No active check-in found"}
+
+
+@patch("backend.app.get_db_connection")
+def test_admin_dashboard_requires_admin_role(mock_get_connection):
+    client = create_app().test_client()
+
+    unauthenticated = client.get("/api/admin/dashboard")
+    assert unauthenticated.status_code == 401
+
+    with client.session_transaction() as user_session:
+        user_session["role"] = "member"
+        user_session["account_id"] = 1
+        user_session["csrf_token"] = "test-csrf"
+
+    forbidden = client.get("/api/admin/dashboard")
+    assert forbidden.status_code == 403
+
+
+@patch("backend.routes.memberships.get_db_connection")
+def test_admin_can_remove_coach_assignment(mock_get_connection):
+    cursor = MagicMock()
+    cursor.fetchone.return_value = {
+        "membership_id": 1,
+        "member_id": 1,
+        "plan_id": 1,
+        "start_date": "2026-01-01",
+        "end_date": "2026-02-01",
+        "status": "active",
+        "trainer_id": None,
+    }
+    connection = MagicMock()
+    connection.__enter__.return_value = connection
+    connection.cursor.return_value.__enter__.return_value = cursor
+    mock_get_connection.return_value = connection
+
+    client = create_app().test_client()
+    with client.session_transaction() as user_session:
+        user_session["role"] = "admin"
+        user_session["account_id"] = 1
+        user_session["csrf_token"] = "test-csrf"
+
+    response = client.patch(
+        "/api/memberships/1",
+        headers={"X-CSRF-Token": "test-csrf"},
+        json={"trainer_id": None},
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["trainer_id"] is None

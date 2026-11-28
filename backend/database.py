@@ -14,6 +14,10 @@ _REQUIRED_DATABASE_SETTINGS = (
 
 def get_db_connection():
     """Open a PostgreSQL connection using settings from the environment."""
+    database_url = os.getenv("DATABASE_URL")
+    if database_url:
+        return psycopg.connect(database_url)
+
     settings = {key: os.getenv(key) for key in _REQUIRED_DATABASE_SETTINGS}
     missing_settings = [key for key, value in settings.items() if not value]
     if missing_settings:

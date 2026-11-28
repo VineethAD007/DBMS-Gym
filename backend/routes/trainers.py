@@ -17,11 +17,15 @@ def list_trainers():
             with connection.cursor(row_factory=dict_row) as cursor:
                 cursor.execute(
                     """
-                    SELECT trainer_id, first_name, last_name, email, phone,
-                           specialization, salary::text AS salary,
-                           joining_date::text AS joining_date, status
-                    FROM trainers
-                    ORDER BY last_name, first_name
+                    SELECT t.trainer_id, t.first_name, t.last_name, t.email, t.phone,
+                           t.specialization, t.salary::text AS salary,
+                           t.joining_date::text AS joining_date, t.status,
+                           COUNT(DISTINCT mb.member_id) AS assigned_members
+                    FROM trainers t
+                    LEFT JOIN memberships mb ON mb.trainer_id = t.trainer_id
+                    GROUP BY t.trainer_id, t.first_name, t.last_name, t.email, t.phone,
+                             t.specialization, t.salary, t.joining_date, t.status
+                    ORDER BY t.last_name, t.first_name
                     """
                 )
                 trainers = cursor.fetchall()
@@ -75,7 +79,8 @@ def create_trainer():
                     INSERT INTO trainers
                         (first_name, last_name, email, phone, specialization, salary,
                          joining_date, status, password_hash)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    VALUES (%s, %s, %s, %s, %s, %s,
+                            COALESCE(%s, CURRENT_DATE), %s, %s)
                     RETURNING trainer_id, first_name, last_name, email, phone,
                               specialization, salary::text AS salary,
                               joining_date::text AS joining_date, status
@@ -268,3 +273,55 @@ def assigned_member_attendance(member_id):
         return jsonify(error="Database unavailable"), 503
 
     return jsonify(attendance)
+
+
+@bp.get("/me/members/<int:member_id>")
+@login_required("coach")
+def assigned_member_profile(member_id):
+    trainer_id = session["account_id"]
+    try:
+        with get_db_connection() as connection:
+            with connection.cursor(row_factory=dict_row) as cursor:
+                cursor.execute(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM memberships
+                        WHERE member_id = %s AND trainer_id = %s
+                    ) AS is_assigned
+                    """,
+                    (member_id, trainer_id),
+                )
+                assignment = cursor.fetchone()
+                if not assignment or not assignment["is_assigned"]:
+                    return jsonify(error="Forbidden"), 403
+
+                cursor.execute(
+                    """
+                    SELECT m.member_id, m.first_name, m.last_name, m.email,
+                           m.phone, m.date_of_birth::text AS date_of_birth,
+                           m.gender, m.status,
+                           mb.membership_id, mb.status AS membership_status,
+                           mb.start_date::text AS start_date,
+                           mb.end_date::text AS end_date,
+                           p.plan_name
+                    FROM members m
+                    LEFT JOIN LATERAL (
+                        SELECT membership_id, status, start_date, end_date, plan_id
+                        FROM memberships
+                        WHERE member_id = m.member_id
+                        ORDER BY start_date DESC, membership_id DESC
+                        LIMIT 1
+                    ) mb ON TRUE
+                    LEFT JOIN membership_plans p ON p.plan_id = mb.plan_id
+                    WHERE m.member_id = %s
+                    """,
+                    (member_id,),
+                )
+                member = cursor.fetchone()
+    except (RuntimeError, psycopg.Error):
+        return jsonify(error="Database unavailable"), 503
+
+    if not member:
+        return jsonify(error="Member not found"), 404
+    return jsonify(member)

@@ -187,6 +187,26 @@ $env:DEMO_MEMBER5_PASSWORD = "<choose-member5-password>"
 .\backend\.venv\Scripts\python.exe -m backend.create_demo_accounts
 ```
 
+## Render deployment and database migration
+
+The repository includes `Procfile` and `render.yaml` for Gunicorn deployment.
+Set these environment variables in Render:
+
+- `FLASK_SECRET_KEY`: a long random secret
+- `SESSION_COOKIE_SECURE=true`
+- `DATABASE_URL`: the PostgreSQL external or internal connection URL, or set
+  the existing `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, and `PGPASSWORD`
+  variables
+
+After deploying a new version, run the additive SQL migrations once in the
+Render PostgreSQL database using DBeaver or the PostgreSQL SQL console:
+
+1. `database/migrations/001_multi_role_auth.sql`
+2. `database/migrations/002_workout_progress.sql`
+
+The migrations use `IF NOT EXISTS` and additive `ALTER TABLE` operations.
+They do not recreate or delete existing tables or data.
+
 ## Test Python-to-PostgreSQL connectivity
 
 With PostgreSQL running, the `gym_management` database created, and

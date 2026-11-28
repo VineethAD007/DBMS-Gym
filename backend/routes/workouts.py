@@ -148,6 +148,140 @@ def create_exercise(workout_id):
     return jsonify(exercise), 201
 
 
+@bp.post("/me/progress")
+@login_required("member")
+def log_member_progress():
+    member_id = session["account_id"]
+    data = request.get_json(silent=True) or {}
+    workout_id = data.get("workout_id")
+    if workout_id is None:
+        return jsonify(error="workout_id is required"), 400
+
+    try:
+        with get_db_connection() as connection:
+            with connection.cursor(row_factory=dict_row) as cursor:
+                cursor.execute(
+                    """
+                    SELECT workout_id
+                    FROM workout_plans
+                    WHERE workout_id = %s AND member_id = %s
+                    """,
+                    (workout_id, member_id),
+                )
+                if not cursor.fetchone():
+                    return jsonify(error="Forbidden"), 403
+
+                exercise_id = data.get("exercise_id")
+                if exercise_id is not None:
+                    cursor.execute(
+                        """
+                        SELECT exercise_id
+                        FROM workout_exercises
+                        WHERE exercise_id = %s AND workout_id = %s
+                        """,
+                        (exercise_id, workout_id),
+                    )
+                    if not cursor.fetchone():
+                        return jsonify(error="Exercise does not belong to this workout"), 400
+
+                cursor.execute(
+                    """
+                    INSERT INTO workout_progress
+                        (workout_id, member_id, exercise_id,
+                         repetitions_completed, duration_seconds, notes)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    RETURNING progress_id, workout_id, exercise_id,
+                              completed_at::text AS completed_at,
+                              repetitions_completed, duration_seconds, notes
+                    """,
+                    (
+                        workout_id,
+                        member_id,
+                        exercise_id,
+                        data.get("repetitions_completed"),
+                        data.get("duration_seconds"),
+                        data.get("notes"),
+                    ),
+                )
+                progress = cursor.fetchone()
+    except psycopg.errors.UndefinedTable:
+        return jsonify(error="Workout progress migration is not applied"), 503
+    except psycopg.errors.CheckViolation:
+        return jsonify(error="Invalid progress values"), 400
+    except (RuntimeError, psycopg.Error):
+        return jsonify(error="Database unavailable"), 503
+
+    return jsonify(progress), 201
+
+
+@bp.get("/me/progress")
+@login_required("member")
+def member_progress():
+    member_id = session["account_id"]
+    try:
+        with get_db_connection() as connection:
+            with connection.cursor(row_factory=dict_row) as cursor:
+                cursor.execute(
+                    """
+                    SELECT progress_id, workout_id, exercise_id,
+                           completed_at::text AS completed_at,
+                           repetitions_completed, duration_seconds, notes
+                    FROM workout_progress
+                    WHERE member_id = %s
+                    ORDER BY completed_at DESC
+                    """,
+                    (member_id,),
+                )
+                progress = cursor.fetchall()
+    except psycopg.errors.UndefinedTable:
+        return jsonify(progress=[]), 200
+    except (RuntimeError, psycopg.Error):
+        return jsonify(error="Database unavailable"), 503
+
+    return jsonify(progress)
+
+
+@bp.get("/me/members/<int:member_id>/progress")
+@login_required("coach")
+def coach_member_progress(member_id):
+    trainer_id = session["account_id"]
+    try:
+        with get_db_connection() as connection:
+            with connection.cursor(row_factory=dict_row) as cursor:
+                cursor.execute(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM memberships
+                        WHERE member_id = %s AND trainer_id = %s
+                    ) AS is_assigned
+                    """,
+                    (member_id, trainer_id),
+                )
+                assignment = cursor.fetchone()
+                if not assignment or not assignment["is_assigned"]:
+                    return jsonify(error="Forbidden"), 403
+
+                cursor.execute(
+                    """
+                    SELECT progress_id, workout_id, exercise_id,
+                           completed_at::text AS completed_at,
+                           repetitions_completed, duration_seconds, notes
+                    FROM workout_progress
+                    WHERE member_id = %s
+                    ORDER BY completed_at DESC
+                    """,
+                    (member_id,),
+                )
+                progress = cursor.fetchall()
+    except psycopg.errors.UndefinedTable:
+        return jsonify(progress=[]), 200
+    except (RuntimeError, psycopg.Error):
+        return jsonify(error="Database unavailable"), 503
+
+    return jsonify(progress)
+
+
 @bp.post("/me/plans")
 @login_required("coach")
 def coach_create_workout():
@@ -271,3 +405,61 @@ def coach_add_exercise(workout_id):
         return jsonify(error="Database unavailable"), 503
 
     return jsonify(exercise), 201
+
+
+@bp.patch("/me/plans/<int:workout_id>")
+@login_required("coach")
+def coach_update_workout(workout_id):
+    trainer_id = session["account_id"]
+    data = request.get_json(silent=True) or {}
+    if not data:
+        return jsonify(error="No workout updates supplied"), 400
+
+    try:
+        with get_db_connection() as connection:
+            with connection.cursor(row_factory=dict_row) as cursor:
+                cursor.execute(
+                    """
+                    UPDATE workout_plans
+                    SET title = COALESCE(%s, title),
+                        description = COALESCE(%s, description)
+                    WHERE workout_id = %s AND trainer_id = %s
+                    RETURNING workout_id, member_id, trainer_id,
+                              title, description,
+                              created_at::text AS created_at
+                    """,
+                    (data.get("title"), data.get("description"), workout_id, trainer_id),
+                )
+                workout = cursor.fetchone()
+    except psycopg.errors.CheckViolation:
+        return jsonify(error="Invalid workout data"), 400
+    except (RuntimeError, psycopg.Error):
+        return jsonify(error="Database unavailable"), 503
+
+    if not workout:
+        return jsonify(error="Workout plan not found or not owned by this coach"), 404
+    return jsonify(workout)
+
+
+@bp.delete("/me/plans/<int:workout_id>")
+@login_required("coach")
+def coach_delete_workout(workout_id):
+    trainer_id = session["account_id"]
+    try:
+        with get_db_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    DELETE FROM workout_plans
+                    WHERE workout_id = %s AND trainer_id = %s
+                    RETURNING workout_id
+                    """,
+                    (workout_id, trainer_id),
+                )
+                deleted = cursor.fetchone()
+    except (RuntimeError, psycopg.Error):
+        return jsonify(error="Database unavailable"), 503
+
+    if not deleted:
+        return jsonify(error="Workout plan not found or not owned by this coach"), 404
+    return jsonify(message="Workout plan deleted")

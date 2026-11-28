@@ -21,10 +21,13 @@ def list_memberships():
                            mb.plan_id, p.plan_name,
                            mb.start_date::text AS start_date,
                            mb.end_date::text AS end_date,
-                           mb.status
+                           mb.status, mb.trainer_id,
+                           t.first_name AS coach_first_name,
+                           t.last_name AS coach_last_name
                     FROM memberships mb
                     JOIN members m ON m.member_id = mb.member_id
                     JOIN membership_plans p ON p.plan_id = mb.plan_id
+                    LEFT JOIN trainers t ON t.trainer_id = mb.trainer_id
                     ORDER BY mb.start_date DESC, mb.membership_id DESC
                     """
                 )
@@ -69,10 +72,13 @@ def get_membership(membership_id):
                            mb.plan_id, p.plan_name,
                            mb.start_date::text AS start_date,
                            mb.end_date::text AS end_date,
-                           mb.status
+                           mb.status, mb.trainer_id,
+                           t.first_name AS coach_first_name,
+                           t.last_name AS coach_last_name
                     FROM memberships mb
                     JOIN members m ON m.member_id = mb.member_id
                     JOIN membership_plans p ON p.plan_id = mb.plan_id
+                    LEFT JOIN trainers t ON t.trainer_id = mb.trainer_id
                     WHERE mb.membership_id = %s
                     """,
                     (membership_id,),
@@ -161,3 +167,92 @@ def create_membership_plan():
         return jsonify(error="Database unavailable"), 503
 
     return jsonify(plan), 201
+
+
+@bp.patch("/plans/<int:plan_id>")
+@require_admin
+def update_membership_plan(plan_id):
+    data = request.get_json(silent=True) or {}
+    if not data:
+        return jsonify(error="No plan updates supplied"), 400
+
+    try:
+        with get_db_connection() as connection:
+            with connection.cursor(row_factory=dict_row) as cursor:
+                cursor.execute(
+                    """
+                    UPDATE membership_plans
+                    SET plan_name = COALESCE(%s, plan_name),
+                        duration_months = COALESCE(%s, duration_months),
+                        price = COALESCE(%s, price),
+                        description = COALESCE(%s, description)
+                    WHERE plan_id = %s
+                    RETURNING plan_id, plan_name, duration_months,
+                              price::text AS price, description
+                    """,
+                    (
+                        data.get("plan_name"),
+                        data.get("duration_months"),
+                        data.get("price"),
+                        data.get("description"),
+                        plan_id,
+                    ),
+                )
+                plan = cursor.fetchone()
+    except psycopg.errors.UniqueViolation:
+        return jsonify(error="A plan with this name already exists"), 409
+    except psycopg.errors.CheckViolation:
+        return jsonify(error="Invalid plan duration or price"), 400
+    except (RuntimeError, psycopg.Error):
+        return jsonify(error="Database unavailable"), 503
+
+    if not plan:
+        return jsonify(error="Membership plan not found"), 404
+    return jsonify(plan)
+
+
+@bp.patch("/<int:membership_id>")
+@require_admin
+def update_membership(membership_id):
+    data = request.get_json(silent=True) or {}
+    if not data:
+        return jsonify(error="No membership updates supplied"), 400
+
+    try:
+        with get_db_connection() as connection:
+            with connection.cursor(row_factory=dict_row) as cursor:
+                cursor.execute(
+                    """
+                    UPDATE memberships
+                    SET plan_id = COALESCE(%s, plan_id),
+                        start_date = COALESCE(%s, start_date),
+                        end_date = COALESCE(%s, end_date),
+                        status = COALESCE(%s, status),
+                        trainer_id = CASE WHEN %s THEN %s ELSE trainer_id END
+                    WHERE membership_id = %s
+                    RETURNING membership_id, member_id, plan_id,
+                              start_date::text AS start_date,
+                              end_date::text AS end_date,
+                              status, trainer_id
+                    """,
+                    (
+                        data.get("plan_id"),
+                        data.get("start_date"),
+                        data.get("end_date"),
+                        data.get("status"),
+                        "trainer_id" in data,
+                        data.get("trainer_id"),
+                        membership_id,
+                    ),
+                )
+                membership = cursor.fetchone()
+    except psycopg.errors.ForeignKeyViolation:
+        return jsonify(error="Member, plan, or coach does not exist"), 400
+    except psycopg.errors.CheckViolation:
+        return jsonify(error="Invalid membership dates or status"), 400
+    except (RuntimeError, psycopg.Error):
+        return jsonify(error="Database unavailable"), 503
+
+    if not membership:
+        return jsonify(error="Membership not found"), 404
+    return jsonify(membership)

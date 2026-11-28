@@ -17,19 +17,25 @@ def list_members():
             with connection.cursor(row_factory=dict_row) as cursor:
                 cursor.execute(
                     """
-                    SELECT member_id,
-                           first_name,
-                           last_name,
-                           email,
-                           phone,
-                           date_of_birth::text AS date_of_birth,
-                           gender,
-                           address,
-                           emergency_contact,
-                           joining_date::text AS joining_date,
-                           status
-                    FROM members
-                    ORDER BY last_name, first_name
+                    SELECT m.member_id, m.first_name, m.last_name, m.email, m.phone,
+                           m.date_of_birth::text AS date_of_birth, m.gender,
+                           m.address, m.emergency_contact,
+                           m.joining_date::text AS joining_date, m.status,
+                           mb.membership_id,
+                           mb.status AS membership_status,
+                           mb.trainer_id,
+                           t.first_name AS coach_first_name,
+                           t.last_name AS coach_last_name
+                    FROM members m
+                    LEFT JOIN LATERAL (
+                        SELECT membership_id, status, trainer_id
+                        FROM memberships
+                        WHERE member_id = m.member_id
+                        ORDER BY start_date DESC, membership_id DESC
+                        LIMIT 1
+                    ) mb ON TRUE
+                    LEFT JOIN trainers t ON t.trainer_id = mb.trainer_id
+                    ORDER BY m.last_name, m.first_name
                     """
                 )
                 members = cursor.fetchall()
@@ -84,7 +90,8 @@ def create_member():
                     INSERT INTO members
                         (first_name, last_name, email, phone, date_of_birth, gender,
                          address, emergency_contact, joining_date, status, password_hash)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s,
+                            COALESCE(%s, CURRENT_DATE), %s, %s)
                     RETURNING member_id, first_name, last_name, email, phone,
                               date_of_birth::text AS date_of_birth, gender,
                               address, emergency_contact,
